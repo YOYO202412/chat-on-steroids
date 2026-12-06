@@ -113,6 +113,7 @@ describe('browser RPC custody', () => {
     expect(browserToolWrites('browser_tabs',{action:'list'})).toBe(false);
     expect(browserToolWrites('browser_tabs',{action:'new'})).toBe(true);
     expect(browserToolWrites('browser_tabs',{action:'close'})).toBe(true);
+    expect(browserToolWrites('browser_tabs',{action:'activate'})).toBe(true);
     expect(browserToolWrites('browser_evaluate',{})).toBe(true);
     const {broker,epoch} = setup();
     const work = broker.execute('browser_snapshot',{tabId:`${browser}:1`},'A',null,async () => true);

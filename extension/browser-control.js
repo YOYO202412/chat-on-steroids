@@ -707,7 +707,7 @@ export function createBrowserControl(chrome, transport, protectedTab = () => fal
   async function execute(command) {
     if (command.epoch !== epoch || command.expiresAt <= Date.now()) error('BROWSER_EXPIRED: no operation dispatched.');
     const {tool,args} = command;
-    const writes = ['browser_action','browser_navigate','browser_evaluate'].includes(tool) || tool === 'browser_tabs' && ['new','close'].includes(args.action);
+    const writes = ['browser_action','browser_navigate','browser_evaluate'].includes(tool) || tool === 'browser_tabs' && ['new','close','activate'].includes(args.action);
     if (!(writes ? policy.write : policy.read)) error('BROWSER_PERMISSION_REVOKED');
     if (tool === 'browser_tabs') {
       if (args.action === 'list') {
@@ -730,6 +730,16 @@ export function createBrowserControl(chrome, transport, protectedTab = () => fal
           guidance:'Use browser_snapshot on this Desktop connector to inspect an existing HTTP(S) tab, including protected or foreign-owned tabs. access.input describes interaction separately. External browser plugins use separate tabs and handles.'}};
       }
       if (args.action === 'attach') return {value:await attach(args.tabId,command)};
+      if (args.action === 'activate') {
+        const state = await owned(command);
+        await authorize(command);
+        alive(state,command);
+        const tab = await chrome.tabs.update(state.tabId,{active:true});
+        alive(state,command);
+        if (!tab?.active) error('BROWSER_TAB_ACTIVATION_FAILED: Chrome did not activate the exact owned tab.');
+        return {value:{tabId:handle(state.tabId),activated:true,active:true,windowId:tab.windowId ?? null,
+          message:'The exact owned tab is now selected in its Chrome window. Take a fresh snapshot and viewport screenshot before input.'}};
+      }
       if (args.action === 'new') {
         const url = pageURL(args.url || 'about:blank');
         if (tabs.size >= 32) error('BROWSER_TAB_LIMIT: release an unused attachment before opening another tab.');
