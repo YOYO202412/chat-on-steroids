@@ -20,6 +20,7 @@ async function fixture(held: {tabId:number;owner:string}[] = []) {
     permissions:{contains:vi.fn(async()=>true)},
     tabs:{get:vi.fn(async(id:number)=>{const tab=entries.get(id);if(!tab)throw new Error('No tab with id');return tab;}),
       query:vi.fn(async()=>[...entries.values()]),onUpdated:event(),onRemoved:event(),
+      update:vi.fn(async(id:number,patch:Partial<Tab>)=>{const tab=entries.get(id);if(!tab)throw new Error('No tab with id');if(patch.active===true)for(const sibling of entries.values())if(sibling.windowId===tab.windowId)sibling.active=false;Object.assign(tab,patch);return tab;}),
       create:vi.fn(async(args:{url:string;active:boolean;windowId?:number})=>{const tab={id:99,url:args.url,status:'complete',active:args.active,...(args.windowId===undefined?{}:{windowId:args.windowId})} as Tab;entries.set(99,tab);return tab;}),
       remove:vi.fn(async(id:number)=>{entries.delete(id);})},
     scripting:{executeScript:vi.fn(async()=>[])},
@@ -42,6 +43,29 @@ async function fixture(held: {tabId:number;owner:string}[] = []) {
 afterEach(()=>vi.useRealTimers());
 
 describe('browser creation and usable tab discovery',()=>{
+  it('activates only the exact attached tab after a fresh permission check',async()=>{
+    const {chrome,control,entries,command,browserId}=await fixture([{tabId:9,owner:'session:owner'},{tabId:8,owner:'session:other'}]);
+    entries.get(9)!.windowId=5;entries.get(8)!.windowId=5;entries.get(9)!.active=false;entries.get(8)!.active=true;
+    const result=await control.execute(command('activate',{tabId:9}));
+    expect(chrome.tabs.update).toHaveBeenCalledExactlyOnceWith(9,{active:true});
+    expect(result).toMatchObject({value:{tabId:`${browserId}:9`,activated:true,active:true}});
+    expect(entries.get(9)?.active).toBe(true);
+    expect(entries.get(8)?.active).toBe(false);
+  });
+
+  it('does not activate an unowned tab',async()=>{
+    const {chrome,control,command}=await fixture([{tabId:7,owner:'session:other'}]);
+    await expect(control.execute(command('activate',{tabId:7}))).rejects.toThrow(/BROWSER_TAB_OWNED/);
+    expect(chrome.tabs.update).not.toHaveBeenCalled();
+  });
+
+  it('does not activate after the exact browser permission is revoked',async()=>{
+    const {chrome,control,command,revoke}=await fixture([{tabId:9,owner:'session:owner'}]);
+    revoke();
+    await expect(control.execute(command('activate',{tabId:9}))).rejects.toThrow(/BROWSER_PERMISSION_REVOKED/);
+    expect(chrome.tabs.update).not.toHaveBeenCalled();
+  });
+
   it('opens the requested destination even if the debugger refuses, and reports the created tab once',async()=>{
     const {chrome,control,entries,command,browserId}=await fixture();
     chrome.debugger.attach.mockRejectedValueOnce(new Error('Another debugger is already attached'));

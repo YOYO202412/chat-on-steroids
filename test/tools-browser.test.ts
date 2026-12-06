@@ -87,10 +87,11 @@ describe('Desktop browser invocation boundary',()=>{
     expect(schema.safeParse({tabId,format:'dom',maxChars:24001}).success).toBe(false);
   });
 
-  it('applies live input policy to new/close even though tabs also has read operations',async()=>{
+  it('applies live input policy to new/activate/close even though tabs also has read operations',async()=>{
     const reg=registrar();state.caps.control=false;
     expect((await reg.call('browser_tabs',{action:'list'})).isError).not.toBe(true);
     expect((await reg.call('browser_tabs',{action:'new'})).isError).toBe(true);
+    expect((await reg.call('browser_tabs',{action:'activate',tabId})).isError).toBe(true);
     expect((await reg.call('browser_tabs',{action:'close',tabId})).isError).toBe(true);
     expect(state.execute).toHaveBeenCalledTimes(1);
     expect(reg.tools.get('browser_tabs')!.annotations.idempotentHint).toBe(false);
@@ -139,6 +140,9 @@ describe('Desktop browser invocation boundary',()=>{
     expect(schema.safeParse({tabId,pageId,action:'key',key:'w',holdMs:300}).success).toBe(true);
     expect(schema.safeParse({tabId,pageId,action:'key',key:'w',holdMs:2001}).success).toBe(false);
     expect(schema.safeParse({tabId,pageId,action:'click',ref:'r',holdMs:300}).success).toBe(false);
+    const tabsSchema=registrar().tools.get('browser_tabs')!.schema;
+    expect(tabsSchema.safeParse({action:'activate',tabId}).success).toBe(true);
+    expect(tabsSchema.safeParse({action:'activate'}).success).toBe(false);
   });
   it('returns screenshots once as native image blocks after invoking the pixel validator',async()=>{
     const data=Buffer.from('fixture bytes').toString('base64');
